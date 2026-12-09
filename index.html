@@ -447,7 +447,7 @@ ${material}`;
   }catch(e){
     if(e&&e.name==='AbortError')return;
     $('aist').textContent=e&&e.code==='not_granted'?'לא ניתן אישור לשימוש ב-AI.':e&&e.code==='rate_limited'?'הגעתם למגבלת הקצב של הספק, נסו שוב בעוד כמה דקות.':e&&e.code==='bad_key'?'המפתח לא התקבל. בדקו אותו ונסו שוב.':'משהו השתבש: '+((e&&(e.detail||e.message))||'נסו שוב');
-    if(e&&e.text)r.innerHTML=md(e.text);
+    if(e&&e.text)r.innerHTML=md(e.text);else r.style.display='none';
   }
   $('gen').disabled=false;pg.style.display='none';
 });
