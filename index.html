@@ -150,6 +150,7 @@ td.n{text-align:left;direction:ltr;font-variant-numeric:tabular-nums;white-space
     <div class="ai-bar">
       <button class="btn" id="gen">כתבו לי דוח</button>
       <button class="btn ghost" id="copy" style="color:#f6f1ea;display:none">העתקה</button>
+      <button class="btn ghost" id="ownkey" style="color:#f6f1ea;display:none">שימוש במפתח משלי</button>
       <span id="aist" class="sub"></span>
       <div class="prog" id="prog"><i></i></div>
     </div>
@@ -157,6 +158,7 @@ td.n{text-align:left;direction:ltr;font-variant-numeric:tabular-nums;white-space
   </div>
 </section>
 
+<script src="config.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
 {
@@ -324,10 +326,19 @@ $('prov').addEventListener('change',()=>{const p=$('prov').value;store.set('bs-p
 $('key').addEventListener('change',()=>store.set('bs-key-'+$('prov').value,$('key').value.trim()));
 $('model').addEventListener('change',()=>store.set('bs-model-'+$('prov').value,$('model').value.trim()));
 function apiErr(st,body){const e=new Error(body);e.code=st===429?'rate_limited':st===401||st===403?'bad_key':'api';e.detail=String(body).slice(0,300);return e}
+const CFG=window.BS_CONFIG||{};
+const BUILTIN=!!(CFG.proxyUrl||CFG.geminiKey);
 async function keySample(prompt,opts={}){
-  const p=$('prov').value,key=$('key').value.trim(),model=$('model').value.trim()||DEF[p];
-  if(!key){const e=new Error('no key');e.code='no_key';throw e}
+  let p=$('prov').value,key=$('key').value.trim(),model=$('model').value.trim()||DEF[p];
   const big=opts.modelTier==='complex';let text='';
+  if(!key&&CFG.proxyUrl){
+    const r=await fetch(CFG.proxyUrl,{method:'POST',signal:opts.signal,headers:{'content-type':'application/json'},
+      body:JSON.stringify({prompt,maxTokens:big?24000:6000,temperature:big?1:0.4})});
+    if(!r.ok)throw apiErr(r.status,await r.text());
+    text=(await r.json()).text||'';opts.onText&&opts.onText({text,delta:text});return{text,truncated:false};
+  }
+  if(!key&&CFG.geminiKey){p='gemini';key=CFG.geminiKey;model=CFG.model||DEF.gemini}
+  if(!key){const e=new Error('no key');e.code='no_key';throw e}
   if(p==='gemini'){
     const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,{method:'POST',signal:opts.signal,headers:{'content-type':'application/json','x-goog-api-key':key},
       body:JSON.stringify({contents:[{role:'user',parts:[{text:prompt}]}],generationConfig:{maxOutputTokens:big?24000:6000,temperature:big?1:0.4}})});
@@ -350,8 +361,10 @@ async function ask(prompt,opts){
 }
 
 let sample=null;
-(async()=>{try{sample=await window.claude?.use?.('sample')}catch{}if(!sample)$('keybox').style.display='grid'})();
-if(!window.claude)$('keybox').style.display='grid';
+const showKeys=()=>{if(BUILTIN){$('ownkey').style.display=''}else $('keybox').style.display='grid'};
+$('ownkey').addEventListener('click',()=>{$('keybox').style.display='grid';$('ownkey').style.display='none'});
+(async()=>{try{sample=await window.claude?.use?.('sample')}catch{}if(!sample)showKeys()})();
+if(!window.claude)showKeys();
 
 const TONES={
   roast:'roast מצחיק, עוקצני, חצוף ושנון, כמו סטנדאפיסט שקרא את כל הצ׳אט. מגזים בשביל הצחוק, אבל מתוך חיבה. בכל פסקה יש לפחות משפט מחץ אחד מודגש.',
@@ -360,7 +373,7 @@ const TONES={
 };
 $('gen').addEventListener('click',async()=>{
   ai=sample||keySample;
-  if(!sample&&!$('key').value.trim()){$('aist').textContent='הדביקו מפתח API כדי ליצור דוח.';$('key').focus();return}
+  if(!sample&&!BUILTIN&&!$('key').value.trim()){$('aist').textContent='הדביקו מפתח API כדי ליצור דוח.';$('key').focus();return}
   if(abort)abort.abort();abort=new AbortController();
   const r=$('report'),pg=$('prog'),bar=pg.firstElementChild;
   r.style.display='block';r.innerHTML='<p>קוראת את השיחה…</p>';$('gen').disabled=true;$('copy').style.display='none';pg.style.display='block';bar.style.width='3%';
