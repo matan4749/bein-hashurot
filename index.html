@@ -64,7 +64,7 @@ button,select,textarea,input{font:inherit;font-size:16px}
         <button class="btn ghost" id="demo" style="color:#f6f1ea">צ'אט לדוגמה</button>
       </div>
       <div class="err" id="err"></div>
-      <div class="priv">הקובץ נקרא רק בדפדפן שלכם. קטעים מהשיחה נשלחים ל-Claude רק כשלוחצים על "כתבו לי דוח".</div>
+      <div class="priv">הקובץ נקרא רק בדפדפן שלכם. קטעים מהשיחה נשלחים לשירות ה-AI רק כשלוחצים על "כתבו לי דוח".</div>
     </div>
   </div>
 </section>
@@ -152,6 +152,7 @@ td.n{text-align:left;direction:ltr;font-variant-numeric:tabular-nums;white-space
       <button class="btn ghost" id="copy" style="color:#f6f1ea;display:none">העתקה</button>
       <button class="btn ghost" id="ownkey" style="color:#f6f1ea;display:none">שימוש במפתח משלי</button>
       <span id="aist" class="sub"></span>
+      <p class="sub" id="puternote" style="display:none;flex-basis:100%;margin:4px 0 0;font-size:14px">חינם. בפעם הראשונה תתבקשו להתחבר או לפתוח חשבון חינמי ב-Puter, שדרכו עובד ה-AI.</p>
       <div class="prog" id="prog"><i></i></div>
     </div>
     <div class="report" id="report"></div>
@@ -325,9 +326,23 @@ $('prov').value=store.get('bs-prov')||'gemini';$('key').value=store.get('bs-key-
 $('prov').addEventListener('change',()=>{const p=$('prov').value;store.set('bs-prov',p);$('key').value=store.get('bs-key-'+p);$('model').value=store.get('bs-model-'+p)||DEF[p]});
 $('key').addEventListener('change',()=>store.set('bs-key-'+$('prov').value,$('key').value.trim()));
 $('model').addEventListener('change',()=>store.set('bs-model-'+$('prov').value,$('model').value.trim()));
-function apiErr(st,body){const e=new Error(body);e.code=st===429?'rate_limited':st===401||st===403?'bad_key':'api';e.detail=String(body).slice(0,300);return e}
+function apiErr(st,body){const e=new Error(body);e.code=st===402?'no_credit':st===429?'rate_limited':st===401||st===403?'bad_key':'api';e.detail=String(body).slice(0,300);return e}
 const CFG=window.BS_CONFIG||{};
-const BUILTIN=!!(CFG.proxyUrl||CFG.geminiKey);
+const BUILTIN=true;
+const PUTER_CHUNK=CFG.chunkModel||'gemini-3.8-flash',PUTER_FINAL=CFG.finalModel||'claude-sonnet-5-5';
+let puterP=null;
+function loadPuter(){return puterP=puterP||new Promise((ok,bad)=>{const sc=document.createElement('script');sc.src='https://js.puter.com/v2/';sc.onload=()=>ok(window.puter);sc.onerror=()=>{puterP=null;bad(new Error('לא הצלחתי לטעון את Puter'))};document.head.appendChild(sc)})}
+async function puterSample(prompt,opts={}){
+  const P=await loadPuter();
+  if(!P.auth.isSignedIn())await P.auth.signIn();
+  let text='';
+  try{
+    const resp=await P.ai.chat(prompt,{model:opts.modelTier==='complex'?PUTER_FINAL:PUTER_CHUNK,stream:true});
+    for await(const part of resp){if(opts.signal&&opts.signal.aborted)break;if(part&&part.text){text+=part.text;opts.onText&&opts.onText({text,delta:part.text})}}
+  }catch(e){const m=String((e&&(e.message||e.error?.message||e.error))||e);const er=new Error(m);er.detail=m;er.code=/limit|quota|credit|insufficient|funds/i.test(m)?'puter_limit':/429|rate/i.test(m)?'rate_limited':'api';throw er}
+  if(!text){const er=new Error('תשובה ריקה');er.detail='תשובה ריקה מה-AI';throw er}
+  return{text,truncated:false};
+}
 async function keySample(prompt,opts={}){
   let p=$('prov').value,key=$('key').value.trim(),model=$('model').value.trim()||DEF[p];
   const big=opts.modelTier==='complex';let text='';
@@ -338,7 +353,7 @@ async function keySample(prompt,opts={}){
     text=(await r.json()).text||'';opts.onText&&opts.onText({text,delta:text});return{text,truncated:false};
   }
   if(!key&&CFG.geminiKey){p='gemini';key=CFG.geminiKey;model=CFG.model||DEF.gemini}
-  if(!key){const e=new Error('no key');e.code='no_key';throw e}
+  if(!key)return puterSample(prompt,opts);
   if(p==='gemini'){
     const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,{method:'POST',signal:opts.signal,headers:{'content-type':'application/json','x-goog-api-key':key},
       body:JSON.stringify({contents:[{role:'user',parts:[{text:prompt}]}],generationConfig:{maxOutputTokens:big?24000:6000,temperature:big?1:0.4}})});
@@ -361,7 +376,7 @@ async function ask(prompt,opts){
 }
 
 let sample=null;
-const showKeys=()=>{if(BUILTIN){$('ownkey').style.display=''}else $('keybox').style.display='grid'};
+const showKeys=()=>{$('ownkey').style.display='';$('puternote').style.display='';loadPuter().catch(()=>{})};
 $('ownkey').addEventListener('click',()=>{$('keybox').style.display='grid';$('ownkey').style.display='none'});
 (async()=>{try{sample=await window.claude?.use?.('sample')}catch{}if(!sample)showKeys()})();
 if(!window.claude)showKeys();
@@ -373,6 +388,10 @@ const TONES={
 };
 $('gen').addEventListener('click',async()=>{
   ai=sample||keySample;
+  if(!sample&&!$('key').value.trim()&&!CFG.proxyUrl&&!CFG.geminiKey){
+    try{$('aist').textContent='מתחבר ל-Puter…';const P=await loadPuter();if(!P.auth.isSignedIn())await P.auth.signIn()}
+    catch(e){$('aist').textContent='צריך להתחבר לחשבון Puter החינמי כדי ליצור דוח.';return}
+  }
   if(!sample&&!BUILTIN&&!$('key').value.trim()){$('aist').textContent='הדביקו מפתח API כדי ליצור דוח.';$('key').focus();return}
   if(abort)abort.abort();abort=new AbortController();
   const r=$('report'),pg=$('prog'),bar=pg.firstElementChild;
@@ -446,7 +465,7 @@ ${material}`;
     $('copy').style.display='';$('aist').textContent='';bar.style.width='100%';
   }catch(e){
     if(e&&e.name==='AbortError')return;
-    $('aist').textContent=e&&e.code==='not_granted'?'לא ניתן אישור לשימוש ב-AI.':e&&e.code==='rate_limited'?'הגעתם למגבלת הקצב של הספק, נסו שוב בעוד כמה דקות.':e&&e.code==='bad_key'?'המפתח לא התקבל. בדקו אותו ונסו שוב.':'משהו השתבש: '+((e&&(e.detail||e.message))||'נסו שוב');
+    $('aist').textContent=e&&e.code==='not_granted'?'לא ניתן אישור לשימוש ב-AI.':e&&e.code==='rate_limited'?'הגעתם למגבלת הקצב של הספק, נסו שוב בעוד כמה דקות.':e&&e.code==='bad_key'?'המפתח לא התקבל. בדקו אותו ונסו שוב.':e&&e.code==='puter_limit'?'נגמרה המכסה החינמית בחשבון ה-Puter שלכם לחודש הזה.':e&&e.code==='no_credit'?'נגמר הקרדיט בחשבון ה-AI של האתר. נסו שוב מאוחר יותר.':'משהו השתבש: '+((e&&(e.detail||e.message))||'נסו שוב');
     if(e&&e.text)r.innerHTML=md(e.text);else r.style.display='none';
   }
   $('gen').disabled=false;pg.style.display='none';
