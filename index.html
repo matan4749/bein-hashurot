@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>בין השורות</title>
+<meta name="claude:search" content="בין השורות is a free chat analyzer: upload a WhatsApp export or paste an iMessage conversation and get statistics on who writes more, who starts conversations, reply times and activity, plus an AI-written report on each person and the dynamics. Parsing happens in the browser. Hebrew, right-to-left page with a dark plum and coral look, similar to relationship chat analyzers and WhatsApp chat stats tools.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;700;800&family=Heebo:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: frank friend reading your messages over your shoulder — warm, a little cheeky.
+   IDEA: a conversation under a reading lamp: bubbles that get annotated.
+   PICTURE: the upload zone is a stack of chat bubbles; results are annotated bubbles + ruled stats.
+   COLOUR/TYPE: deep plum ground, paper bubbles, coral accent, lilac support; Rubik titles, Heebo body.
+   LAYOUT: one column tool, stats grid then report; stacks on phones. */
+:root{color-scheme:light dark;--bg:light-dark(#f6f1ea,#16121f);--ink:light-dark(#1d1729,#f1ecf6);--mut:light-dark(#6b6178,#a99fb8);--card:light-dark(#fff,#221c30);--line:light-dark(#e3dbd0,#342c45);--plum:#2b2140;--coral:#ff5a3c;--lil:#b9a6ff}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Heebo,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Rubik,Heebo,sans-serif;line-height:1.1;text-wrap:balance;margin:0}
+.band{padding:clamp(28px,4vw,64px) max(5vw,16px)}.wrap{max-width:1100px;margin:auto}
+button,select,textarea,input{font:inherit;font-size:16px}
+.btn{min-height:44px;padding:10px 20px;border-radius:999px;border:0;background:var(--coral);color:#fff;font-weight:700;cursor:pointer}
+.btn.ghost{background:transparent;color:inherit;border:1.5px solid currentColor}
+.btn:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--lil);outline-offset:2px}
+.btn:disabled{opacity:.5;cursor:default}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.hero{background:var(--plum);color:#f6f1ea}
+.hero .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:clamp(24px,4vw,56px);align-items:center}
+.hero h1{font-size:clamp(34px,5vw,52px);font-weight:800}
+.hero p{color:#d8cfe6;max-width:34em;font-size:17px}
+.free{display:inline-block;background:var(--lil);color:var(--plum);font-weight:700;border-radius:8px;padding:2px 10px;font-size:14px;margin-bottom:14px}
+.drop{background:#3a2d55;border-radius:28px;padding:22px;display:grid;gap:10px;border:2px dashed transparent;transition:border-color .2s}
+.drop.over{border-color:var(--coral)}
+.bub{max-width:85%;padding:10px 16px;border-radius:20px;background:#f6f1ea;color:#1d1729;font-size:15px;box-shadow:0 2px 0 rgba(0,0,0,.25)}
+.bub.r{justify-self:end;background:var(--coral);color:#fff;border-end-end-radius:6px}
+.bub.l{border-end-start-radius:6px}
+.drop .acts{display:flex;flex-wrap:wrap;gap:10px;margin-top:6px}
+.drop textarea{width:100%;min-height:90px;border-radius:16px;border:0;padding:12px;background:#f6f1ea;color:#1d1729;resize:vertical}
+.priv{font-size:13px;color:#b8acc9;margin-top:4px}
+.err{color:#ffb4a5;font-weight:500;min-height:1.4em}
+@media(max-width:760px){.hero .wrap{grid-template-columns:1fr}}
+</style>
+<section class="band hero">
+  <div class="wrap">
+    <div>
+      <span class="free">חינם, בלי הרשמה</span>
+      <h1>מעלים צ'אט. מקבלים את מה שכתוב בין השורות.</h1>
+      <p>ייצוא מוואטסאפ או הדבקה מ-iMessage. מי מתחיל, מי משקיע, מי עונה מהר, ומה באמת קורה בשיחה, כולל דוח AI כן על כל אחד מהמשתתפים.</p>
+    </div>
+    <div class="drop" id="drop">
+      <div class="bub l">גוררים לכאן קובץ ‎.txt או ‎.zip שייצאתם מוואטסאפ</div>
+      <div class="bub r">או מדביקים את השיחה בתיבה 👇</div>
+      <textarea id="paste" placeholder="[12/03/2026, 21:14:05] דנה: את ערה?&#10;או בפורמט: שם: הודעה"></textarea>
+      <div class="acts">
+        <label class="btn" for="file" style="display:inline-flex;align-items:center">בחירת קובץ</label>
+        <input type="file" id="file" accept=".txt,.zip,text/plain" hidden>
+        <button class="btn ghost" id="go" style="color:#f6f1ea">נתחו את הטקסט</button>
+        <button class="btn ghost" id="demo" style="color:#f6f1ea">צ'אט לדוגמה</button>
+      </div>
+      <div class="err" id="err"></div>
+      <div class="priv">הקובץ נקרא רק בדפדפן שלכם. קטעים מהשיחה נשלחים ל-Claude רק כשלוחצים על "כתבו לי דוח".</div>
+    </div>
+  </div>
+</section>
+
+<style>
+#res{display:none}
+.who{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:14px 0 26px}
+.chip{display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border-radius:999px;background:var(--card);border:1px solid var(--line);font-weight:500}
+.dot{width:12px;height:12px;border-radius:50%}
+.sumline{font-size:clamp(22px,3vw,32px);font-family:Rubik,sans-serif;font-weight:700;margin-bottom:6px}
+.sub{color:var(--mut)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:18px;margin-top:22px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:20px}
+.card h3{font-size:18px;margin-bottom:4px}
+.card .note{font-size:14px;color:var(--mut);margin-bottom:12px}
+.row{display:grid;grid-template-columns:7em minmax(0,1fr) 4.5em;gap:10px;align-items:center;margin:7px 0;font-size:15px}
+.row .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.track{height:14px;background:var(--line);border-radius:7px;overflow:hidden}
+.track i{display:block;height:100%;border-radius:7px}
+.row .v{text-align:left;font-variant-numeric:tabular-nums;white-space:nowrap;direction:ltr}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{padding:9px 8px;border-bottom:1px solid var(--line);text-align:start}
+td.n{text-align:left;direction:ltr;font-variant-numeric:tabular-nums;white-space:nowrap}
+.scroll{overflow-x:auto}
+.hours{display:grid;grid-template-columns:repeat(24,minmax(0,1fr));gap:3px;align-items:end;height:130px;direction:ltr}
+.hours i{background:var(--lil);border-radius:4px 4px 0 0;min-height:2px}
+.hl{display:flex;justify-content:space-between;font-size:13px;color:var(--mut);direction:ltr}
+.fig{position:relative;min-height:220px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+</style>
+<section class="band" id="res">
+  <div class="wrap">
+    <div class="sumline" id="sumline"></div>
+    <div class="sub" id="subline"></div>
+    <div class="who" id="who"></div>
+    <div class="grid">
+      <div class="card"><h3>מי כותב יותר</h3><div class="note">אחוז מסך ההודעות</div><div id="b-msgs"></div></div>
+      <div class="card"><h3>מי פותח את השיחה</h3><div class="note">הודעה ראשונה אחרי הפסקה של 6 שעות ומעלה</div><div id="b-init"></div></div>
+      <div class="card"><h3>זמן תגובה חציוני</h3><div class="note">כמה זמן עובר עד שעונים לאחר</div><div id="b-reply"></div></div>
+      <div class="card"><h3>מתי מדברים</h3><div class="note">הודעות לפי שעה ביום</div><div class="hours" id="hours"></div><div class="hl"><span>00</span><span>06</span><span>12</span><span>18</span><span>23</span></div></div>
+    </div>
+    <div class="card" style="margin-top:18px"><h3>לאורך זמן</h3><div class="note">הודעות לפי חודש, לפי משתתף</div><div class="fig"><svg id="months"></svg></div></div>
+    <div class="card" style="margin-top:18px"><h3>הפרטים</h3>
+      <div class="scroll"><table id="tbl"></table></div>
+    </div>
+  </div>
+</section>
+
+<style>
+#ai{display:none;background:var(--plum);color:#f6f1ea}
+.opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:14px;margin:18px 0}
+.opts label{display:grid;gap:6px;font-weight:500}
+.opts select{min-height:44px;border-radius:12px;border:0;padding:8px 12px;background:#f6f1ea;color:#1d1729}
+.report{background:#f6f1ea;color:#1d1729;border-radius:24px;padding:clamp(20px,4vw,48px);margin-top:20px;display:none;font-size:17px;line-height:1.75;max-width:780px}
+.report h1{font-size:clamp(26px,3.6vw,38px);font-weight:800;margin:0 0 8px}
+.report .lede{color:#6b6178;font-size:16px;margin:0 0 22px}
+.report h2{font-size:24px;margin:38px 0 12px;padding-top:22px;border-top:2px solid #e3dbd0;color:#2b2140}
+.report h3{font-size:20px;margin:28px 0 6px;color:#b3341d}
+.report ul,.report ol{padding-inline-start:1.3em}.report li{margin:.45em 0}.report p{margin:.6em 0}
+.report blockquote{margin:12px 0;padding:10px 16px;background:#fff;border-radius:18px 18px 18px 6px;box-shadow:0 1px 0 #e3dbd0;max-width:90%;width:fit-content}
+.report blockquote p{margin:0}
+.report code{font-family:inherit;background:#ece3f9;color:#3b2a66;padding:1px 7px;border-radius:6px}
+.report strong{color:#1d1729}
+.prog{height:6px;background:rgba(255,255,255,.15);border-radius:3px;overflow:hidden;width:min(320px,100%);display:none}
+.prog i{display:block;height:100%;width:0;background:var(--coral);transition:width .4s}
+.ai-bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+#ai .sub{color:#cfc4df}
+</style>
+<section class="band" id="ai">
+  <div class="wrap">
+    <h2 style="font-size:clamp(26px,3.5vw,38px)">מה ה-AI חושב על כולם</h2>
+    <p class="sub">שולי קוראת את כל השיחה, אוספת ציטוטים, בדיחות פנימיות ורגעים, וכותבת דוח מלא: מילון פנימי, תיק אישי לכל אחד, היכל התהילה ועוד. בשיחה ארוכה זה לוקח כמה דקות.</p>
+    <div class="opts">
+      <label>סוג השיחה<select id="kind"><option value="זוגיות / דייט / אקס">זוגיות, דייט או אקס</option><option value="חברים">חברים</option><option value="משפחה">משפחה</option><option value="קבוצה">קבוצת חברים</option><option value="עבודה">עבודה</option></select></label>
+      <label>טון<select id="tone"><option value="roast">עוקץ ומצחיק (roast)</option><option value="honest" selected>כן וישיר</option><option value="gentle">עדין ותומך</option></select></label>
+      <label>מי אני בשיחה<select id="me"></select></label>
+    </div>
+    <div class="opts" id="keybox" style="display:none">
+      <label>ספק AI<select id="prov"><option value="gemini">Google Gemini (חינם)</option><option value="anthropic">Anthropic Claude</option></select></label>
+      <label>מפתח API<input id="key" type="password" autocomplete="off" placeholder="הדביקו מפתח" style="min-height:44px;border-radius:12px;border:0;padding:8px 12px;background:#f6f1ea;color:#1d1729;direction:ltr"></label>
+      <label>מודל<input id="model" list="models" style="min-height:44px;border-radius:12px;border:0;padding:8px 12px;background:#f6f1ea;color:#1d1729;direction:ltr"><datalist id="models"><option value="gemini-flash-latest"><option value="gemini-pro-latest"><option value="claude-sonnet-5-5"><option value="claude-opus-5-5"></datalist></label>
+      <p class="sub" style="grid-column:1/-1;margin:0;font-size:14px">מפתח Gemini חינמי מקבלים ב-<a href="https://aistudio.google.com/apikey" style="color:#ffb4a5">aistudio.google.com/apikey</a>. המפתח נשמר רק בדפדפן שלכם, והשיחה נשלחת ישירות לספק שבחרתם.</p>
+    </div>
+    <div class="ai-bar">
+      <button class="btn" id="gen">כתבו לי דוח</button>
+      <button class="btn ghost" id="copy" style="color:#f6f1ea;display:none">העתקה</button>
+      <span id="aist" class="sub"></span>
+      <div class="prog" id="prog"><i></i></div>
+    </div>
+    <div class="report" id="report"></div>
+  </div>
+</section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const COLS=['#ff5a3c','#8f75ff','#1fb5a0','#f2b21b','#e0569b','#4a9eff','#8a8394'];
+let msgs=[],people=[],stats=null,abort=null;
+
+const RE=/^[‎‏\s]*\[?(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4}),?\s+(\d{1,2}):(\d{2})(?::\d{2})?\s*([AaPp]\.?\s?[Mm]\.?)?\]?\s*[-–]?\s*([^:\n]{1,60}?):\s?(.*)$/;
+const SYS=/^[‎‏\s]*\[?\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{2,4},?\s+\d{1,2}:\d{2}/;
+const SIMPLE=/^([^:\n]{1,40}):\s(.+)$/;
+
+function parse(txt){
+  const lines=txt.replace(/\r/g,'').split('\n');const raw=[];let dm=0,md=0;
+  for(const l of lines){
+    const m=l.match(RE);
+    if(m){const a=+m[1],b=+m[2];if(a>12)dm++;if(b>12)md++;raw.push({a,b,y:+m[3],h:+m[4],mi:+m[5],ap:m[6],who:m[7].replace(/[‎‏~]/g,'').trim(),t:m[8]});}
+    else if(SYS.test(l))continue;
+    else if(raw.length&&l.trim())raw[raw.length-1].t+='\n'+l;
+  }
+  if(raw.length>=3){
+    const swap=md>dm;
+    return raw.map(r=>{let h=r.h;if(r.ap){const p=/p/i.test(r.ap);if(p&&h<12)h+=12;if(!p&&h===12)h=0}
+      const d=swap?r.b:r.a,mo=swap?r.a:r.b,y=r.y<100?2000+r.y:r.y;
+      return{who:r.who,t:r.t.trim(),d:new Date(y,mo-1,d,h,r.mi)}});
+  }
+  const out=[];
+  for(const l of lines){const m=l.match(SIMPLE);if(m)out.push({who:m[1].trim(),t:m[2].trim(),d:null});else if(out.length&&l.trim())out[out.length-1].t+='\n'+l.trim()}
+  return out;
+}
+
+const isMedia=t=>/omitted|הושמט|<Media|attached:|\.(jpg|opus|mp4|webp)\b/i.test(t);
+const med=a=>{if(!a.length)return null;a=[...a].sort((x,y)=>x-y);return a[a.length>>1]};
+const fmtDur=s=>s==null?'—':s<60?Math.round(s)+' שנ׳':s<3600?Math.round(s/60)+' דק׳':(s/3600).toFixed(1)+' שע׳';
+const num=n=>n.toLocaleString('he-IL');
+
+function analyze(){
+  const cnt={};msgs.forEach(m=>cnt[m.who]=(cnt[m.who]||0)+1);
+  people=Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a]);
+  const P={};people.forEach((p,i)=>P[p]={n:0,words:0,init:0,replies:[],q:0,emoji:0,media:0,doubles:0,last:0,col:COLS[Math.min(i,COLS.length-1)]});
+  const hours=Array(24).fill(0),months={};const timed=msgs[0]&&msgs[0].d;
+  msgs.forEach((m,i)=>{const s=P[m.who],prev=msgs[i-1];s.n++;
+    s.words+=m.t.split(/\s+/).filter(Boolean).length;
+    if(/\?/.test(m.t))s.q++;s.emoji+=(m.t.match(/\p{Extended_Pictographic}/gu)||[]).length;
+    if(isMedia(m.t))s.media++;
+    if(timed){hours[m.d.getHours()]++;const k=m.d.getFullYear()+'-'+String(m.d.getMonth()+1).padStart(2,'0');(months[k]=months[k]||{})[m.who]=(months[k][m.who]||0)+1}
+    const gap=prev&&timed?(m.d-prev.d)/1000:null;
+    if(!prev||(gap!=null&&gap>=6*3600)){s.init++;if(prev)P[prev.who].last++}
+    if(prev&&prev.who!==m.who&&gap!=null&&gap<12*3600&&gap>=0)s.replies.push(gap);
+    if(prev&&prev.who===m.who&&gap!=null&&gap>=20*60)s.doubles++;
+  });
+  people.forEach(p=>P[p].rep=med(P[p].replies));
+  const first=timed?msgs[0].d:null,last=timed?msgs[msgs.length-1].d:null;
+  stats={P,hours,months,timed,first,last,total:msgs.length};
+}
+
+function bars(el,key,fmt,lowBetter){
+  const vals=people.map(p=>stats.P[p][key]??0);const max=Math.max(...vals,1),tot=vals.reduce((a,b)=>a+b,0)||1;
+  $(el).innerHTML=people.slice(0,8).map(p=>{const v=stats.P[p][key];
+    return`<div class="row"><span class="nm">${esc(p)}</span><span class="track"><i style="width:${v==null?0:Math.max(3,(v/max)*100)}%;background:${stats.P[p].col}"></i></span><span class="v">${esc(fmt(v,tot))}</span></div>`}).join('');
+}
+
+function drawMonths(){
+  const s=$('months'),W=s.clientWidth,H=s.clientHeight;if(!W)return;
+  const ks=Object.keys(stats.months).sort();if(!ks.length){s.innerHTML='';return}
+  const tot=ks.map(k=>Object.values(stats.months[k]).reduce((a,b)=>a+b,0)),max=Math.max(...tot);
+  const pad=24,bw=(W-16)/ks.length,ch=H-pad-8;let out='';
+  ks.forEach((k,i)=>{let y=H-pad;const x=8+i*bw;
+    people.forEach(p=>{const v=stats.months[k][p]||0;if(!v)return;const h=v/max*ch;y-=h;
+      out+=`<rect x="${(W-x-bw+1).toFixed(1)}" y="${y.toFixed(1)}" width="${Math.max(1,bw-2).toFixed(1)}" height="${h.toFixed(1)}" fill="${stats.P[p].col}" rx="2"><title>${esc(k)} · ${esc(p)}: ${v}</title></rect>`});
+  });
+  const step=Math.ceil(ks.length/(W<520?4:8));
+  ks.forEach((k,i)=>{if(i%step)return;const x=W-(8+i*bw+bw/2);out+=`<text x="${x.toFixed(1)}" y="${H-6}" font-size="12" text-anchor="middle" fill="currentColor" opacity=".6">${esc(k.slice(2).replace('-','/'))}</text>`});
+  s.innerHTML=out;
+}
+const ro=new ResizeObserver(()=>stats&&drawMonths());ro.observe($('months'));
+
+function render(){
+  const S=stats,P=S.P;$('res').style.display='block';$('ai').style.display='block';
+  const top=people[0],share=Math.round(P[top].n/S.total*100);
+  $('sumline').textContent=people.length===2?`${top} כותב/ת ${share}% מההודעות`:`${num(S.total)} הודעות, ${people.length} משתתפים`;
+  $('subline').textContent=S.timed?`${num(S.total)} הודעות · ${S.first.toLocaleDateString('he-IL')} עד ${S.last.toLocaleDateString('he-IL')}`:`${num(S.total)} הודעות (בלי תאריכים, אז חלק מהנתונים חסרים)`;
+  $('who').innerHTML=people.slice(0,12).map(p=>`<span class="chip"><span class="dot" style="background:${P[p].col}"></span>${esc(p)}</span>`).join('')+(people.length>12?`<span class="chip">+${people.length-12}</span>`:'');
+  bars('b-msgs','n',(v,t)=>Math.round(v/t*100)+'%');
+  bars('b-init','init',(v,t)=>Math.round(v/t*100)+'%');
+  bars('b-reply','rep',v=>fmtDur(v));
+  const hm=Math.max(...S.hours,1);$('hours').innerHTML=S.hours.map((v,h)=>`<i style="height:${v/hm*100}%" title="${h}:00 · ${v}"></i>`).join('');
+  $('tbl').innerHTML='<tr><th>משתתף</th><th>הודעות</th><th>מילים להודעה</th><th>שאלות</th><th>אימוג׳ים</th><th>מדיה</th><th>הודעה כפולה</th><th>נשאר/ה עם המילה האחרונה</th></tr>'+
+    people.map(p=>{const s=P[p];return`<tr><td>${esc(p)}</td><td class="n">${num(s.n)}</td><td class="n">${(s.words/s.n).toFixed(1)}</td><td class="n">${num(s.q)}</td><td class="n">${num(s.emoji)}</td><td class="n">${num(s.media)}</td><td class="n">${num(s.doubles)}</td><td class="n">${num(s.last)}</td></tr>`}).join('');
+  $('me').innerHTML='<option value="">לא משנה</option>'+people.map(p=>`<option>${esc(p)}</option>`).join('');
+  $('report').style.display='none';$('copy').style.display='none';$('aist').textContent='';
+  requestAnimationFrame(drawMonths);
+  $('res').scrollIntoView({behavior:'smooth'});
+}
+
+function load(txt){
+  $('err').textContent='';msgs=parse(txt);
+  if(msgs.length<5){$('err').textContent='לא הצלחתי לזהות הודעות. ודאו שזה ייצוא צ׳אט מוואטסאפ, או שכל שורה בנויה כ"שם: הודעה".';return}
+  analyze();render();
+}
+
+async function readFile(f){
+  try{
+    if(/\.zip$/i.test(f.name)){const z=await JSZip.loadAsync(f);const e=Object.values(z.files).find(x=>/\.txt$/i.test(x.name));if(!e)throw 0;load(await e.async('string'))}
+    else load(await f.text());
+  }catch{$('err').textContent='לא הצלחתי לקרוא את הקובץ.'}
+}
+$('file').addEventListener('change',e=>e.target.files[0]&&readFile(e.target.files[0]));
+const dz=$('drop');
+dz.addEventListener('dragover',e=>{e.preventDefault();dz.classList.add('over')});
+dz.addEventListener('dragleave',()=>dz.classList.remove('over'));
+dz.addEventListener('drop',e=>{e.preventDefault();dz.classList.remove('over');const f=e.dataTransfer.files[0];if(f)readFile(f)});
+$('go').addEventListener('click',()=>load($('paste').value));
+
+$('demo').addEventListener('click',()=>{
+  const L=[['נועה','היי מה קורה?'],['איתי','הכל טוב, עמוס בעבודה'],['נועה','רוצה לראות סרט בסופש? 🎬'],['איתי','אולי, אני אבדוק'],['נועה','סבבה 😊'],['נועה','נו בדקת?'],['איתי','סורי שכחתי לגמרי, שבת בערב עובד?'],['נועה','מושלם!! איזה סרט?'],['איתי','מה שבא לך'],['נועה','אני אשלח כמה אופציות 🍿'],['איתי','👍'],['נועה','היה כיף אתמול ❤️'],['איתי','כן ממש'],['נועה','מתי שוב?'],['איתי','השבוע עמוס, אולי בשבוע הבא'],['נועה','אוקיי'],['איתי','ראית את המשחק??'],['נועה','לא אני לא בקטע של כדורגל 😅'],['איתי','חבל, היה מטורף'],['נועה','ספר לי'],['איתי','ננצח את הליגה השנה אני אומר לך'],['נועה','חחח בטוח']];
+  const base=new Date(2026,9,1,19,0);let t=+base;
+  const txt=L.map(([w,m],i)=>{t+=(i%5===4?26*3600:(w==='איתי'?2400:120))*1000;const d=new Date(t);
+    return`[${d.getDate()}/${d.getMonth()+1}/${d.getFullYear()}, ${d.getHours()}:${String(d.getMinutes()).padStart(2,'0')}:00] ${w}: ${m}`}).join('\n');
+  $('paste').value=txt;load(txt);
+});
+
+function inl(s){return s.replace(/`([^`]+)`/g,'<code>$1</code>').replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>').replace(/(^|[\s(])[_*]([^_*\n]+)[_*](?=[\s.,!?)]|$)/g,'$1<em>$2</em>')}
+function md(src){
+  const L=esc(src).split('\n');let o='',list=null,quote=[];
+  const flushQ=()=>{if(quote.length){o+='<blockquote>'+quote.map(q=>'<p>'+inl(q)+'</p>').join('')+'</blockquote>';quote=[]}};
+  const flushL=()=>{if(list){o+='</'+list+'>';list=null}};
+  let first=true;
+  for(const raw of L){const l=raw.trim();
+    if(/^&gt;\s?/.test(l)){flushL();quote.push(l.replace(/^&gt;\s?/,''));continue}
+    flushQ();
+    if(!l){flushL();continue}
+    let m;
+    if(m=l.match(/^#\s+(.*)/)){flushL();o+='<h1>'+inl(m[1])+'</h1>';first=true;continue}
+    if(m=l.match(/^##\s+(.*)/)){flushL();o+='<h2>'+inl(m[1])+'</h2>';continue}
+    if(m=l.match(/^#{3,}\s+(.*)/)){flushL();o+='<h3>'+inl(m[1])+'</h3>';continue}
+    if(m=l.match(/^[-*•]\s+(.*)/)){if(list!=='ul'){flushL();o+='<ul>';list='ul'}o+='<li>'+inl(m[1])+'</li>';continue}
+    flushL();
+    if(first&&/^[_*][^_*]+[_*]$/.test(l)){o+='<p class="lede">'+l.slice(1,-1)+'</p>';first=false;continue}
+    first=false;o+='<p>'+inl(l)+'</p>';
+  }
+  flushQ();flushL();return o;
+}
+
+const fmtLine=m=>(m.d?m.d.toLocaleDateString('he-IL',{day:'numeric',month:'numeric',year:'2-digit'})+' ':'')+m.who+': '+m.t.replace(/\s*\n\s*/g,' / ').slice(0,400);
+function chunks(CH,MAX){
+  const lines=msgs.filter(m=>!isMedia(m.t)||m.t.length>40).map(fmtLine);
+  const total=lines.reduce((a,l)=>a+l.length+1,0);
+  const n=Math.min(MAX,Math.max(1,Math.ceil(total/CH)));
+  const per=Math.ceil(lines.length/n),out=[];let dropped=false;
+  for(let c=0;c<n;c++){
+    const part=lines.slice(c*per,(c+1)*per);let len=part.reduce((a,l)=>a+l.length+1,0);
+    if(len<=CH){out.push(part.join('\n'));continue}
+    dropped=true;const W=80,blocks=Math.ceil(part.length/W),keep=Math.max(1,Math.floor(blocks*CH/len)),stride=blocks/keep,sel=[];
+    for(let b=0;b<keep;b++){const s=Math.floor(b*stride)*W;sel.push(part.slice(s,s+W).join('\n'))}
+    out.push(sel.join('\n[...]\n'));
+  }
+  return{out,dropped,lines};
+}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const store={get:k=>{try{return localStorage.getItem(k)||''}catch{return''}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch{}}};
+const DEF={gemini:'gemini-flash-latest',anthropic:'claude-sonnet-5-5'};
+$('prov').value=store.get('bs-prov')||'gemini';$('key').value=store.get('bs-key-'+$('prov').value);$('model').value=store.get('bs-model-'+$('prov').value)||DEF[$('prov').value];
+$('prov').addEventListener('change',()=>{const p=$('prov').value;store.set('bs-prov',p);$('key').value=store.get('bs-key-'+p);$('model').value=store.get('bs-model-'+p)||DEF[p]});
+$('key').addEventListener('change',()=>store.set('bs-key-'+$('prov').value,$('key').value.trim()));
+$('model').addEventListener('change',()=>store.set('bs-model-'+$('prov').value,$('model').value.trim()));
+function apiErr(st,body){const e=new Error(body);e.code=st===429?'rate_limited':st===401||st===403?'bad_key':'api';e.detail=String(body).slice(0,300);return e}
+async function keySample(prompt,opts={}){
+  const p=$('prov').value,key=$('key').value.trim(),model=$('model').value.trim()||DEF[p];
+  if(!key){const e=new Error('no key');e.code='no_key';throw e}
+  const big=opts.modelTier==='complex';let text='';
+  if(p==='gemini'){
+    const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,{method:'POST',signal:opts.signal,headers:{'content-type':'application/json','x-goog-api-key':key},
+      body:JSON.stringify({contents:[{role:'user',parts:[{text:prompt}]}],generationConfig:{maxOutputTokens:big?24000:6000,temperature:big?1:0.4}})});
+    if(!r.ok)throw apiErr(r.status,await r.text());
+    const j=await r.json();text=(j.candidates?.[0]?.content?.parts||[]).map(x=>x.text||'').join('');
+  }else{
+    const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',signal:opts.signal,headers:{'content-type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
+      body:JSON.stringify({model,max_tokens:big?16000:5000,messages:[{role:'user',content:prompt}]})});
+    if(!r.ok)throw apiErr(r.status,await r.text());
+    const j=await r.json();text=(j.content||[]).map(x=>x.text||'').join('');
+  }
+  opts.onText&&opts.onText({text,delta:text});return{text,truncated:false};
+}
+let ai=null;
+async function ask(prompt,opts){
+  for(let i=0;i<5;i++){
+    try{return await ai(prompt,{signal:abort.signal,modelTier:'default',...opts})}
+    catch(e){if(e&&e.code==='rate_limited'&&i<4){$('aist').textContent='ממתין רגע (מגבלת קצב)…';await sleep(30000);continue}throw e}
+  }
+}
+
+let sample=null;
+(async()=>{try{sample=await window.claude?.use?.('sample')}catch{}if(!sample)$('keybox').style.display='grid'})();
+if(!window.claude)$('keybox').style.display='grid';
+
+const TONES={
+  roast:'roast מצחיק, עוקצני, חצוף ושנון, כמו סטנדאפיסט שקרא את כל הצ׳אט. מגזים בשביל הצחוק, אבל מתוך חיבה. בכל פסקה יש לפחות משפט מחץ אחד מודגש.',
+  honest:'כן, ישיר וחם, כמו חבר טוב שאומר את האמת, עם הומור אבל בלי לרדת על אנשים.',
+  gentle:'עדין, חם ותומך, עם הומור קליל, מתמקד בחוזקות ובמה שמחבר.'
+};
+$('gen').addEventListener('click',async()=>{
+  ai=sample||keySample;
+  if(!sample&&!$('key').value.trim()){$('aist').textContent='הדביקו מפתח API כדי ליצור דוח.';$('key').focus();return}
+  if(abort)abort.abort();abort=new AbortController();
+  const r=$('report'),pg=$('prog'),bar=pg.firstElementChild;
+  r.style.display='block';r.innerHTML='<p>קוראת את השיחה…</p>';$('gen').disabled=true;$('copy').style.display='none';pg.style.display='block';bar.style.width='3%';
+  const P=stats.P,top=people.slice(0,12);
+  const st=top.map(p=>`- ${p}: ${num(P[p].n)} הודעות (${Math.round(P[p].n/stats.total*100)}%), פתח/ה ${P[p].init} שיחות, זמן תגובה חציוני ${fmtDur(P[p].rep)}, ${(P[p].words/P[p].n).toFixed(1)} מילים להודעה, ${P[p].emoji} אימוג׳ים, ${P[p].q} שאלות`).join('\n');
+  const range=stats.timed?`${stats.first.toLocaleDateString('he-IL')} עד ${stats.last.toLocaleDateString('he-IL')}`:'לא ידוע';
+  const me=$('me').value,kind=$('kind').value,tone=TONES[$('tone').value];
+  try{
+    const {out,dropped}=chunks(150000,12);let notes=[];
+    if(out.length>1){
+      let done=0;$('aist').textContent=`קוראת חלק 1 מתוך ${out.length}…`;
+      const run=async i=>{
+        const res=await ask(`אתה עוזר מחקר שקורא קטע מתוך צ׳אט וואטסאפ (${kind}) כדי שכותב אחר יכתוב עליו דוח הומוריסטי. זה קטע ${i+1} מתוך ${out.length}, לפי סדר הזמן.
+כתוב הערות בעברית, תמציתיות ועשירות בפרטים, בדיוק בסעיפים האלה:
+אירועים ושינויים: מה קרה בתקופה (מעברים, לידות, חתונות, עבודות, טיולים, משברים), עם חודש ושנה.
+מושגים ובדיחות פנימיות: ביטויים חוזרים, כינויים, טקסים, מילים שרק הם מבינים, ומה הם אומרים.
+משתתפים: לכל אדם פעיל (השמות הם כפי שנשמרו באנשי הקשר; ציין גם איך קוראים לו באמת אם זה עולה מהשיחה), מה מאפיין אותו בקטע הזה (תפקיד בקבוצה, הרגלים, נושאים, סגנון כתיבה, כינויים).
+ציטוטים: 10-20 ציטוטים מצחיקים, מוזרים או חושפניים במיוחד, מילה במילה כפי שנכתבו, בפורמט: שם (חודש/שנה): "ציטוט". כולל חילופי דברים קצרים כשהפואנטה היא בתגובה.
+רגעים רגשיים: רגעים קשים או מרגשים, בקצרה ובעדינות.
+אל תעתיק מספרי תעודת זהות, כרטיסי אשראי, טלפונים או כתובות.
+
+הקטע:
+${out[i]}`);
+        notes[i]=res.text;done++;bar.style.width=(5+done/out.length*65)+'%';$('aist').textContent=`קראתי ${done} מתוך ${out.length} חלקים…`;
+      };
+      const par=sample?3:2;for(let i=0;i<out.length;i+=par)await Promise.all(out.slice(i,i+par).map((_,k)=>run(i+k)));
+    }
+    bar.style.width='75%';$('aist').textContent='כותבת את הדוח…';
+    const material=out.length>1?`הערות מחקר על כל השיחה, לפי סדר הזמן:\n${notes.map((n,i)=>`=== חלק ${i+1} ===\n${n}`).join('\n\n')}\n\nההודעות האחרונות בשיחה:\n${out[out.length-1].slice(-20000)}`:`השיחה המלאה:\n${out[0]}`;
+    const prompt=`את "שולי" מ"בין השורות", דמות שקוראת צ׳אטים וכותבת עליהם דוחות שאנשים מעבירים הלאה. כתבי דוח בעברית על הצ׳אט הזה.
+סוג השיחה: ${kind}. טון: ${tone}${me?`\nמי שהזמין את הדוח: "${me}".`:''}
+נתונים: ${num(stats.total)} הודעות, ${range}, ${people.length} משתתפים.
+${st}
+
+כללים:
+- כל טענה נשענת על מה שכתוב בצ׳אט. ציטוטים מילה במילה בלבד, אל תמציאי ציטוטים.
+- פרטים ספציפיים (שמות, מקומות, תאריכים, מאכלים, כינויים) הם מה שעושה את הדוח מצחיק. השתמשי בהם בנדיבות.
+- אל תאבחני מצבים נפשיים. אל תכתבי מספרי ת״ז, אשראי, טלפונים או כתובות מדויקות.
+- שמות המשתתפים הם כפי שנשמרו באנשי הקשר של מי שייצא את הצ׳אט (למשל "אמא", "אבא", כינוי או שם משתמש). זהי מתוך השיחה איך קוראים להם באמת ואיך פונים אליהם, והשתמשי בשמות ובכינויים האמיתיים.
+- התעלמי מהודעות מערכת (יצירת קבוצה, הצטרפות, שינוי שם) ומ"משתתפים" שהם בעצם שם הקבוצה.
+- Markdown בלבד, בלי הקדמה ובלי סיכום מחוץ למבנה.
+
+המבנה, בדיוק:
+# כותרת מצחיקה וספציפית לצ׳אט הזה עם אמוג׳י (משלבת 2-3 בדיחות פנימיות)
+*שורת משנה קצרה על שולי, בגוף ראשון, משעשעת*
+
+2-3 פסקאות פתיחה: שולי פונה לקבוצה, מציגה את עצמה, מזכירה את מספר ההודעות והתקופה, ומתחילה עם הסיפור הכי עסיסי. משפט מחץ אחד מודגש.
+
+## 📖 המילון הרשמי: מילים שרק אתם מבינים
+משפט פתיחה, ואז 4-6 תבליטים: - **"המונח":** הסבר מצחיק עם דוגמה מהצ׳אט, ומשפט מחץ מודגש.
+
+## 🕵️ תיקים אישיים: מי אתם באמת?
+לכל משתתף פעיל (עד 10, לפי מספר ההודעות):
+### אמוג׳י מתאים + שם (X הודעות — Y% מהצ׳אט)
+**הטייטל:** כינוי-תואר מצחיק בשורה אחת.
+פסקה אחת או שתיים עם סיפורים ספציפיים, ו-1-3 ציטוטים אמיתיים בשורות נפרדות שמתחילות ב-> . משפט מחץ אחד מודגש. ביטויים מוזרים או ג׳יבריש בתוך \`backticks\`.
+
+## 🛑 רגע אחד בלי ציניות (באמת, רק דקה)
+2-3 פסקאות כנות וחמות על מה שהצ׳אט מראה על הקשר ביניהם, כולל רגעים קשים אם היו (בעדינות), וחזרה להומור במשפט האחרון.
+
+## 🏆 היכל התהילה: הרגעים שלא יישכחו
+4-6 פרסים. כל אחד: פסקה שמתחילה ב-**N. פרס "שם הפרס" ל... (שנה):** הקשר קצר, ואחריו חילופי הדברים כציטוטים > עם שם הדובר לפני כל ציטוט.
+
+## 🔮 איך תגיבו לדוח הזה?
+תבליט לכל משתתף: - **שם:** איך בדיוק יגיב, בסגנון הכתיבה שלו, עם הביטויים שלו.
+
+${material}`;
+    const res=await ask(prompt,{modelTier:'complex',onText:({text})=>{r.innerHTML=md(text);bar.style.width=Math.min(98,75+text.length/250)+'%'}});
+    r.innerHTML=md(res.text)+(dropped?'<p class="lede">השיחה ארוכה מאוד, אז חלק מההודעות הישנות נקראו בדילוגים.</p>':'');r.dataset.raw=res.text;
+    $('copy').style.display='';$('aist').textContent='';bar.style.width='100%';
+  }catch(e){
+    if(e&&e.name==='AbortError')return;
+    $('aist').textContent=e&&e.code==='not_granted'?'לא ניתן אישור לשימוש ב-AI.':e&&e.code==='rate_limited'?'הגעתם למגבלת הקצב של הספק, נסו שוב בעוד כמה דקות.':e&&e.code==='bad_key'?'המפתח לא התקבל. בדקו אותו ונסו שוב.':'משהו השתבש: '+((e&&(e.detail||e.message))||'נסו שוב');
+    if(e&&e.text)r.innerHTML=md(e.text);
+  }
+  $('gen').disabled=false;pg.style.display='none';
+});
+$('copy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('report').dataset.raw||$('report').innerText);$('aist').textContent='הועתק'}catch{$('aist').textContent='ההעתקה נחסמה, סמנו והעתיקו ידנית'}});
+}
+</script>
+</body>
+</html>

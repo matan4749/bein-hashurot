@@ -1,0 +1,4 @@
+*.txt
+*.zip
+_chat*
+.DS_Store
