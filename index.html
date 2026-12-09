@@ -329,7 +329,7 @@ $('model').addEventListener('change',()=>store.set('bs-model-'+$('prov').value,$
 function apiErr(st,body){const e=new Error(body);e.code=st===402?'no_credit':st===429?'rate_limited':st===401||st===403?'bad_key':'api';e.detail=String(body).slice(0,300);return e}
 const CFG=window.BS_CONFIG||{};
 const BUILTIN=true;
-const PUTER_CHUNK=CFG.chunkModel||'gemini-3.8-flash',PUTER_FINAL=CFG.finalModel||'claude-sonnet-5-5';
+const PUTER_CHUNK=CFG.chunkModel||'gemini-3.5-flash-lite',PUTER_FINAL=CFG.finalModel||'claude-sonnet-5-5';
 let puterP=null;
 function loadPuter(){return puterP=puterP||new Promise((ok,bad)=>{const sc=document.createElement('script');sc.src='https://js.puter.com/v2/';sc.onload=()=>ok(window.puter);sc.onerror=()=>{puterP=null;bad(new Error('לא הצלחתי לטעון את Puter'))};document.head.appendChild(sc)})}
 async function puterSample(prompt,opts={}){
@@ -339,7 +339,12 @@ async function puterSample(prompt,opts={}){
   try{
     const resp=await P.ai.chat(prompt,{model:opts.modelTier==='complex'?PUTER_FINAL:PUTER_CHUNK,stream:true});
     for await(const part of resp){if(opts.signal&&opts.signal.aborted)break;if(part&&part.text){text+=part.text;opts.onText&&opts.onText({text,delta:part.text})}}
-  }catch(e){const m=String((e&&(e.message||e.error?.message||e.error))||e);const er=new Error(m);er.detail=m;er.code=/limit|quota|credit|insufficient|funds/i.test(m)?'puter_limit':/429|rate/i.test(m)?'rate_limited':'api';throw er}
+  }catch(e){
+    let m,st=0;
+    if(e&&typeof e==='object'&&'readyState' in e&&'status' in e){st=e.status;let b='';try{b=String(e.responseText||'')}catch{}m='HTTP '+st+(b?' '+b.slice(0,200):st===0?' (בעיית רשת או בקשה גדולה מדי)':'')}
+    else m=String((e&&(e.message||e.error?.message||(typeof e.error==='string'&&e.error)))||(()=>{try{return JSON.stringify(e)}catch{return e}})());
+    const er=new Error(m);er.detail=m;er.status=st;
+    er.code=st===402||/limit|quota|credit|insufficient|funds|usage/i.test(m)?'puter_limit':st===429||/\b429\b|rate/i.test(m)?'rate_limited':'api';throw er}
   if(!text){const er=new Error('תשובה ריקה');er.detail='תשובה ריקה מה-AI';throw er}
   return{text,truncated:false};
 }
@@ -401,11 +406,11 @@ $('gen').addEventListener('click',async()=>{
   const range=stats.timed?`${stats.first.toLocaleDateString('he-IL')} עד ${stats.last.toLocaleDateString('he-IL')}`:'לא ידוע';
   const me=$('me').value,kind=$('kind').value,tone=TONES[$('tone').value];
   try{
-    const {out,dropped}=chunks(150000,12);let notes=[];
+    const {out,dropped}=sample?chunks(150000,12):chunks(70000,20);let notes=[],lastErr=null;
     if(out.length>1){
       let done=0;$('aist').textContent=`קוראת חלק 1 מתוך ${out.length}…`;
       const run=async i=>{
-        const res=await ask(`אתה עוזר מחקר שקורא קטע מתוך צ׳אט וואטסאפ (${kind}) כדי שכותב אחר יכתוב עליו דוח הומוריסטי. זה קטע ${i+1} מתוך ${out.length}, לפי סדר הזמן.
+        let res;try{res=await ask(`אתה עוזר מחקר שקורא קטע מתוך צ׳אט וואטסאפ (${kind}) כדי שכותב אחר יכתוב עליו דוח הומוריסטי. זה קטע ${i+1} מתוך ${out.length}, לפי סדר הזמן.
 כתוב הערות בעברית, תמציתיות ועשירות בפרטים, בדיוק בסעיפים האלה:
 אירועים ושינויים: מה קרה בתקופה (מעברים, לידות, חתונות, עבודות, טיולים, משברים), עם חודש ושנה.
 מושגים ובדיחות פנימיות: ביטויים חוזרים, כינויים, טקסים, מילים שרק הם מבינים, ומה הם אומרים.
@@ -415,13 +420,14 @@ $('gen').addEventListener('click',async()=>{
 אל תעתיק מספרי תעודת זהות, כרטיסי אשראי, טלפונים או כתובות.
 
 הקטע:
-${out[i]}`);
+${out[i]}`)}catch(e){if(e&&(e.code==='puter_limit'||e.code==='not_granted'))throw e;lastErr=e;notes[i]='';done++;bar.style.width=(5+done/out.length*65)+'%';return}
         notes[i]=res.text;done++;bar.style.width=(5+done/out.length*65)+'%';$('aist').textContent=`קראתי ${done} מתוך ${out.length} חלקים…`;
       };
       const par=sample?3:2;for(let i=0;i<out.length;i+=par)await Promise.all(out.slice(i,i+par).map((_,k)=>run(i+k)));
     }
+    if(out.length>1&&!notes.some(Boolean))throw lastErr||new Error('לא התקבלה תשובה');
     bar.style.width='75%';$('aist').textContent='כותבת את הדוח…';
-    const material=out.length>1?`הערות מחקר על כל השיחה, לפי סדר הזמן:\n${notes.map((n,i)=>`=== חלק ${i+1} ===\n${n}`).join('\n\n')}\n\nההודעות האחרונות בשיחה:\n${out[out.length-1].slice(-20000)}`:`השיחה המלאה:\n${out[0]}`;
+    const material=out.length>1?`הערות מחקר על כל השיחה, לפי סדר הזמן:\n${notes.map((n,i)=>n?`=== חלק ${i+1} ===\n${n}`:"").filter(Boolean).join('\n\n')}\n\nההודעות האחרונות בשיחה:\n${out[out.length-1].slice(-20000)}`:`השיחה המלאה:\n${out[0]}`;
     const prompt=`את "שולי" מ"בין השורות", דמות שקוראת צ׳אטים וכותבת עליהם דוחות שאנשים מעבירים הלאה. כתבי דוח בעברית על הצ׳אט הזה.
 סוג השיחה: ${kind}. טון: ${tone}${me?`\nמי שהזמין את הדוח: "${me}".`:''}
 נתונים: ${num(stats.total)} הודעות, ${range}, ${people.length} משתתפים.
@@ -465,7 +471,7 @@ ${material}`;
     $('copy').style.display='';$('aist').textContent='';bar.style.width='100%';
   }catch(e){
     if(e&&e.name==='AbortError')return;
-    $('aist').textContent=e&&e.code==='not_granted'?'לא ניתן אישור לשימוש ב-AI.':e&&e.code==='rate_limited'?'הגעתם למגבלת הקצב של הספק, נסו שוב בעוד כמה דקות.':e&&e.code==='bad_key'?'המפתח לא התקבל. בדקו אותו ונסו שוב.':e&&e.code==='puter_limit'?'נגמרה המכסה החינמית בחשבון ה-Puter שלכם לחודש הזה.':e&&e.code==='no_credit'?'נגמר הקרדיט בחשבון ה-AI של האתר. נסו שוב מאוחר יותר.':'משהו השתבש: '+((e&&(e.detail||e.message))||'נסו שוב');
+    $('aist').textContent=e&&e.code==='not_granted'?'לא ניתן אישור לשימוש ב-AI.':e&&e.code==='rate_limited'?'הגעתם למגבלת הקצב של הספק, נסו שוב בעוד כמה דקות.':e&&e.code==='bad_key'?'המפתח לא התקבל. בדקו אותו ונסו שוב.':e&&e.code==='puter_limit'?'נגמרה המכסה החינמית בחשבון ה-Puter שלכם. ('+(e.detail||'')+')':e&&e.code==='no_credit'?'נגמר הקרדיט בחשבון ה-AI של האתר. נסו שוב מאוחר יותר.':'משהו השתבש: '+((e&&(e.detail||e.message))||'נסו שוב');
     if(e&&e.text)r.innerHTML=md(e.text);else r.style.display='none';
   }
   $('gen').disabled=false;pg.style.display='none';
